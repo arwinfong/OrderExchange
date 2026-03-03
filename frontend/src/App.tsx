@@ -30,7 +30,8 @@ function App() {
   const contractAddress = '0xf034A7C011F6EB8f1b3DA3B5F136E3836314e564';
 
   const loadConfig = async (): Promise<AppConfig> => {
-    const response = await fetch('/config.json')
+    const configUrl = new URL('config.json', window.location.origin + import.meta.env.BASE_URL).toString()
+    const response = await fetch(configUrl)
     if (!response.ok) {
       throw new Error(`Failed to load config: ${response.statusText}`)
     }

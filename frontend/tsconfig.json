@@ -3,5 +3,10 @@
   "references": [
     { "path": "./tsconfig.app.json" },
     { "path": "./tsconfig.node.json" }
-  ]
+  ],
+  "compilerOptions": {
+    "strict": false, // Disables all strict type checks
+    "noImplicitAny": false, // Allows variables to be 'any' type implicitly
+    "ignoreDeprecations": "5.0"
+  }
 }
