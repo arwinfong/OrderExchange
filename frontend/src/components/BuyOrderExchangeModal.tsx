@@ -4,6 +4,7 @@ import { getTokenSymbolByAddress, getTokenBySymbol } from '../types/ERC20Tokens'
 import { ContractAbi } from '../types/ContractAbi';
 import { BaseError, ContractFunctionRevertedError, erc20Abi, getAddress, parseUnits, verifyTypedData } from 'viem';
 import { sepolia } from 'viem/chains';
+import { getTokenBalance } from '../types/ERC20';
 
 interface OrderExchangeModalProps {
     isOpen: boolean;
@@ -35,6 +36,7 @@ export const BuyOrderExchangeModal: React.FC<OrderExchangeModalProps> = ({
     address,
     tx
 }) => {
+    const [error, setError] = useState<string | null>(null);
 
     const [formData, setFormData] = useState<OrderFormData>({
         tokenA: order ? order.tokenA : '',
@@ -127,6 +129,22 @@ export const BuyOrderExchangeModal: React.FC<OrderExchangeModalProps> = ({
         }
     }
 
+    const getTokenBalance = async (tokenAddress: string, owner: string): Promise<bigint> => {
+        try {
+            const balance = await publicClient.readContract({
+                address: getAddress(tokenAddress),
+                abi: erc20Abi,
+                functionName: 'balanceOf',
+                args: [getAddress(owner)]
+            });
+
+            return balance;
+        } catch (error) {
+            console.error('Error fetching token balance:', error);
+            throw error;
+        }
+    }
+
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!order?.id) throw new Error('Order is null');
@@ -135,13 +153,11 @@ export const BuyOrderExchangeModal: React.FC<OrderExchangeModalProps> = ({
             const orderAddress = getAddress(order.id);
             const connected = getAddress(account?.address ?? account);
 
-            // optional hard check
             const walletAddr = getAddress(walletClient?.account?.address ?? connected);
             if (walletAddr !== connected) {
-                throw new Error(`Wallet/account mismatch. wallet=${walletAddr}, connected=${connected}`);
+                setError('Connected wallet does not match expected buyer address');
             }
-
-            
+  
             await ensureContract(orderAddress, 'Order address');
             
             const [seller, tokenA, tokenB, expirationTime, nonce, chainId] = await Promise.all([
@@ -158,21 +174,22 @@ export const BuyOrderExchangeModal: React.FC<OrderExchangeModalProps> = ({
                 ensureContract(getAddress(tokenB), 'tokenB'),
             ]);
 
-            const [tokenADecimals, tokenBDecimals] = await Promise.all([
-                readErc20(getAddress(tokenA), 'decimals', [], 'tokenA'),
-                readErc20(getAddress(tokenB), 'decimals', [], 'tokenB'),
-            ]);
+            const tokenADecimals = await readErc20(getAddress(tokenA), 'decimals', [], 'tokenA');
+            const tokenBDecimals = await readErc20(getAddress(tokenB), 'decimals', [], 'tokenB');
 
-            const tokenA1 = getTokenBySymbol(formData.tokenA);
-            const tokenB1 = getTokenBySymbol(formData.tokenB);
+            const amountA = parseUnits(formData.amountA || '0', Number(tokenADecimals));
+            const amountB = parseUnits(formData.amountB || '0', Number(tokenBDecimals));
 
-            const amountA = parseUnits(formData.amountA || '0', Number(tokenA1?.decimals ?? tokenADecimals));
-            const amountB = parseUnits(formData.amountB || '0', Number(tokenB1?.decimals ?? tokenBDecimals));
-
-            // await approveToken(getAddress(tokenB), '0', order);
-
+            
+            const userBalance = await getTokenBalance(getAddress(tokenB), seller);
+            console.log('User balance of tokenB:', userBalance.toString());
+            console.log('AmountB to sell:', amountB.toString());
+            if (userBalance < amountB) {
+                setError('Insufficient balance of tokenB');
+                return;
+            }
+            
             await approveToken(getAddress(tokenB), amountB.toString(), order);
-
 
             const signature = await walletClient.signTypedData({
                 account: connected, // use exact sender address
@@ -263,7 +280,6 @@ export const BuyOrderExchangeModal: React.FC<OrderExchangeModalProps> = ({
                         <h3 className="mb-3 text-m font-medium text-slate-300">{getTokenSymbol(order?.tokenA || '') || 'Token A'}</h3>
                         <div>
                             <label className="mb-1 block text-sm font-medium text-slate-300">Buy</label>
-                            {/* <label className="mb-1 block text-sm font-medium text-slate-300">{publicClient ? publicClient.getBalance(order?.tokenA || '') : '0.00'} {order?.tokenA || 'Token A'}</label> */}
                             <input
                                 type="number"
                                 name="amountA"
@@ -283,7 +299,6 @@ export const BuyOrderExchangeModal: React.FC<OrderExchangeModalProps> = ({
                         <h3 className="mb-3 text-m font-medium text-slate-300">{getTokenSymbol(order?.tokenB || '') || 'Token B'}</h3>
                         <div>
                             <label className="mb-1 block text-sm font-medium text-slate-300">Sell</label>
-                            {/* <label className="mb-1 block text-sm font-medium text-slate-300">{publicClient ? publicClient.getBalance(order?.tokenB || '') : '0.00'} {order?.tokenB || 'Token B'}</label> */}
                             <input
                                 type="number"
                                 name="amountB"
@@ -298,6 +313,7 @@ export const BuyOrderExchangeModal: React.FC<OrderExchangeModalProps> = ({
                             />
                         </div>
                     </div>
+                    {error && <div className="w-full rounded-lg bg-red-900/30 border border-red-700 px-3 py-2 text-red-200 text-sm">{error}</div>}
 
                     <div className="flex gap-3 pt-2">
                         <button

@@ -45,6 +45,17 @@ export const SellOrderExchangeModal: React.FC<OrderExchangeModalProps> = ({
     const [chainId, setChainId] = useState<number | null>(null);
     const [tokenABalance, setTokenABalance] = useState<string | null>(null);
     const [tokenBBalance, setTokenBBalance] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!error) return;
+
+        const timeoutId = window.setTimeout(() => {
+            setError(null);
+        }, 2500);
+
+        return () => window.clearTimeout(timeoutId);
+    }, [error]);
 
     useEffect(() => {
         const loadChainId = async () => {
@@ -232,10 +243,29 @@ export const SellOrderExchangeModal: React.FC<OrderExchangeModalProps> = ({
 
         const seller = account?.address ?? account; // supports both shapes
 
-        if (!seller) throw new Error('Wallet account is undefined');
-        if (!tokenAAddress) throw new Error(`tokenA address is unavailable for chainId ${chainId}`);
-        if (!tokenBAddress) throw new Error(`tokenB address is unavailable for chainId ${chainId}`);
-        if (getAddress(tokenAAddress) === getAddress(tokenBAddress)) throw new Error('tokenA and tokenB must be different');
+        if (!seller) {
+            setError('Wallet not connected');
+            return;
+        }
+        if (!tokenAAddress) {
+            setError(`tokenA address is unavailable for chainId ${chainId}`);
+            return;
+        }
+        if (!tokenBAddress){
+            setError(`tokenB address is unavailable for chainId ${chainId}`);
+            return;
+        }
+        if (getAddress(tokenAAddress) === getAddress(tokenBAddress)) {
+            setError('Token A and Token B cannot be the same');
+            return;
+        }
+        
+        // check if user has enough balance of tokenA
+        const userBalance = await getTokenBalance(tokenAAddress, seller);
+        if (userBalance < amountAWei) {
+            setError('Insufficient balance of tokenA');
+            return;
+        }
 
         const nonce = 0n;
         const witness = '0x' as const;
@@ -438,6 +468,7 @@ export const SellOrderExchangeModal: React.FC<OrderExchangeModalProps> = ({
                         </FormGroup>
                     </div>
 
+                    {error && <div className="w-full rounded-lg bg-red-900/30 border border-red-700 px-3 py-2 text-red-200 text-sm">{error}</div>}
                     <div className="flex gap-3 pt-2">
                         <button
                             type="button"
